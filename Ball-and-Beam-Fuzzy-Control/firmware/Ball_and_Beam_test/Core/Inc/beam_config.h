@@ -1,0 +1,43 @@
+#ifndef BEAM_CONFIG_H
+#define BEAM_CONFIG_H
+
+/* Physical distance between ballcentre marks. These widths can also be recorded with A/B. */
+#define BB_SPAN_MM            270U
+#define BB_SAVED_A_US         249U
+#define BB_SAVED_B_US         2511U
+
+/* Bench limits for N/+/-; start narrow. Change only after mechanical checks. */
+// Chon 1400->1600us do quanh moc 0: 1500us
+#define BB_JOG_MIN_US         1400U  
+#define BB_JOG_MAX_US         1570U
+#define BB_JOG_STEP_US        10U
+#define BB_LEVEL_US           1470U
+
+/* Two measured horn deflections FROM LEVEL (magnitudes in degrees).
+ * Positive theta makes the ball roll toward the sensor. Either pulse order is allowed.
+ * Zero entries keep automatic operation disabled. */
+ /* Used by: Servo_CommandRad() 2 cap góc tay servo
+  => Do rong xung de noi suy va gioi han cmd. Mode M dung N/+/- de tim 2 cap nay
+	1. Do pwm_us tren Hercules quan sat goc 0
+	2. Quan sat goc nghieng min: Ball bat dau chuyen dong ==> Choose lam ket qua cho phep BDK su dung
+	*/
+#define BB_THETA_POS_DEG      0.0f
+#define BB_THETA_NEG_DEG      0.0f
+#define BB_PULSE_POS_US       0U
+#define BB_PULSE_NEG_US       0U
+
+/* PD units: rad/m, rad/(m/s). Physical output = horn angle relative to level. */
+#define BB_KP                 0.0f
+#define BB_KD                 0.0f
+#define BB_VEL_FILTER_S       0.10f  /* initial design choice; reproduce in simulation */
+/* Optional inter-sample test. Set from measured speed & stationary noise. */
+#define BB_MAX_BALL_M_S       0.0f  /* 0 = disabled */
+#define BB_NOISE_MARGIN_MM    0.0f
+#define BB_PING_PERIOD_MS     70U
+
+/* Gains applied to e [m], de/dt [m/s] BEFORE sending them to the FIS.
+ * Copy the scaling used in Simulink. Zero disables fuzzy mode. */
+#define BB_FIS_E_SCALE        0.0f
+#define BB_FIS_DE_SCALE       0.0f
+#define BB_DIRECT_RAD_SCALE   1.0f  /* direct FIS output -> signed horn radians */
+#endif

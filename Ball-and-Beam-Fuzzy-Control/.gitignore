@@ -1,0 +1,29 @@
+# MATLAB and Simulink caches and generated code
+slprj/
+codegen/
+*_ert_rtw/
+*_grt_rtw/
+*.slxc
+*.slx.autosave
+*.asv
+
+# Keil build directories and user preferences
+/firmware/Ball_and_Beam_test/MDK-ARM/Ball_and_Beam_test/
+/firmware/Ball_and_Beam_test/MDK-ARM/Ball_and_Beam_calib/
+*.uvguix.*
+*.uvoptx
+*.axf
+*.hex
+*.map
+*.lst
+*.o
+*.obj
+*.crf
+*.dep
+*.lnp
+
+# OS metadata
+Thumbs.db
+Desktop.ini
+.DS_Store
+
