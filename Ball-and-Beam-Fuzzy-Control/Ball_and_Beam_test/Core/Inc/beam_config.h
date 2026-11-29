@@ -3,8 +3,8 @@
 
 /* Physical distance between ballcentre marks. These widths can also be recorded with A/B. */
 #define BB_SPAN_MM            250U
-#define BB_SAVED_A_US         342U
-#define BB_SAVED_B_US         1812U
+#define BB_SAVED_A_US         360U
+#define BB_SAVED_B_US         1783U
 
 /* Bench limits for N/+/-; start narrow. Change only after mechanical checks. */
 // Chon 1400->1600us do quanh moc 0: 1500us
@@ -24,11 +24,11 @@
 #define BB_THETA_POS_DEG      35.0f
 #define BB_THETA_NEG_DEG      35.0f
 #define BB_PULSE_POS_US       1920U
-#define BB_PULSE_NEG_US       1060U
+#define BB_PULSE_NEG_US       1030U
 
 /* PD units: rad/m, rad/(m/s). Physical output = horn angle relative to level. */
-#define BB_KP                 5.0f
-#define BB_KD                 0.4f
+#define BB_KP                 5.8f
+#define BB_KD                 1.8f
 #define BB_VEL_FILTER_S       0.10f  /* initial design choice; reproduce in simulation */
 /* Optional inter-sample test. Set from measured speed & stationary noise. */
 #define BB_MAX_BALL_M_S       0.0f  /* 0 = disabled */
@@ -42,3 +42,9 @@
 #define BB_DIRECT_RAD_SCALE    (-0.6981317f)  /* -2*pi/9 rad */
 #define BB_FIS_SLEW_RAD_S      0.99f
 #endif
+
+#define BB_STICTION_NEG_DEG     27.17f  /* x tang, xe ve B */
+#define BB_STICTION_POS_DEG     26.4f  /* x gi?m, xe ve A */
+#define BB_STALL_MAX_BOOST_DEG  29.0f  /* tran nhip bù, theo biên dã kiem tra */
+#define BB_STALL_WAIT_MS        700U
+#define BB_STALL_PROGRESS_MM     2.5f

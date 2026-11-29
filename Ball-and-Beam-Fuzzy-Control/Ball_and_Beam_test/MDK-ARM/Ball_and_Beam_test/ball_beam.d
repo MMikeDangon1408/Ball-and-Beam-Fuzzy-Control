@@ -37,3 +37,5 @@ ball_and_beam_test\ball_beam.o: ../Core/Inc/beam_fis_table.h
 ball_and_beam_test\ball_beam.o: D:\KeilDownload\Keil_v5\ARM\ARMCC\Bin\..\include\math.h
 ball_and_beam_test\ball_beam.o: D:\KeilDownload\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
 ball_and_beam_test\ball_beam.o: D:\KeilDownload\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
+ball_and_beam_test\ball_beam.o: ../Core/Inc/beam_stiction.h
+ball_and_beam_test\ball_beam.o: ../Core/Inc/beam_stall.h

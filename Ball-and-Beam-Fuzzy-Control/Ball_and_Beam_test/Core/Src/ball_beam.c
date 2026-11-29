@@ -9,6 +9,8 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "beam_stiction.h"
+#include "beam_stall.h"
 
 #ifndef BB_LOG_PERIOD_MS
 #ifdef LOG_PERIOD_MS
@@ -46,7 +48,7 @@ static uint32_t last_log_ms;
 static float x_mm, ref_mm, vel_m_s;
 static int have_sample, last_position_ok;
 static unsigned missed;
-static char mode = 'I';  /* I = PWM off, M = manual/level, P = PD, F = fuzzy */
+static char mode = 'I';  /* I = PWM off, M = manual, P = PD, F = fuzzy, G = stall recovery */
 static char batch;       /* A/B/V = dang thu mot luot. 0 = do binh thuong. */
 static uint32_t samples[21];
 static unsigned attempts, good;
@@ -111,7 +113,7 @@ static long rounded(float x) { return lroundf(x); }
 // Operation: So sanh mode voi hai che do dieu khien tu dong.
 // Used by: start_batch(), update(), and Beam_Task() choose the active path.
 // -----------------------------
-static int automatic(void) { return mode == 'P' || mode == 'F'; }
+static int automatic(void) { return mode == 'P' || mode == 'F' || mode == 'G'; }
 
 // -----------------------------
 // Input: Khong co tham so. Servo_Level() dung xung moc BB_LEVEL_US.
@@ -194,6 +196,8 @@ static void collect(void)
 static float fis_error, fis_rate, fis_output, fis_theta_req_rad;
 static float fuzzy_theta_cmd_rad;
 static uint32_t fuzzy_angle_stamp;
+static StictionState stiction;
+static StallGuard stall_guard;
 
 static float clip(float value, float low, float high)
 {
@@ -247,15 +251,15 @@ static void reset_fuzzy_angle(uint32_t stamp)
 
 /* Rate Limiter after Gain5 in Car_and_Beam. Track the command within the
  * calibrated horn angle so the state never accumulates beyond a servo limit. */
-static float limit_fuzzy_angle(float requested_rad, uint32_t stamp)
+static float limit_fuzzy_angle(float requested_rad, uint32_t stamp, float slew_rad_s)
 {
     const float radians_per_degree = 0.01745329252f;
     float target = clip(requested_rad, -BB_THETA_NEG_DEG * radians_per_degree,
                        BB_THETA_POS_DEG * radians_per_degree);
 
-    if (BB_FIS_SLEW_RAD_S > 0.0f) {
+    if (slew_rad_s > 0.0f) {
         float dt = (stamp - fuzzy_angle_stamp) * 0.001f;
-        float max_step = dt * BB_FIS_SLEW_RAD_S;
+        float max_step = dt * slew_rad_s;
         target = clip(target, fuzzy_theta_cmd_rad - max_step,
                       fuzzy_theta_cmd_rad + max_step);
     }
@@ -275,7 +279,7 @@ static float limit_fuzzy_angle(float requested_rad, uint32_t stamp)
 static float control_rad(float e, float de)
 {
 #if BB_HAS_FIS
-    if (mode == 'F') {
+    if (mode == 'F' || mode == 'G') {
         fis_error = clip(e * BB_FIS_E_SCALE, BB_E_LOW, BB_E_HIGH);
         fis_rate = clip(de * BB_FIS_DE_SCALE, BB_DE_LOW, BB_DE_HIGH);
         fis_output = lookup(fis_error, fis_rate);
@@ -287,13 +291,13 @@ static float control_rad(float e, float de)
 }
 
 // -----------------------------
-// Input: key la P hoac F. Doc hieu chuan cam bien, servo va mau vi tri.
+// Input: key la P, F hoac G. Doc hieu chuan cam bien, servo va mau vi tri.
 // Output: void. Vao che do yeu cau neu du dieu kien, hoac bao loi qua UART.
 // Operation: Kiem tra cap A/B va b_us > a_us, Servo_Calibrated(), bang FIS
 //            cho mode F va gain PD cho mode P.
 //            Yeu cau mau vi tri hop le, khong cu qua hai chu ky do. Khi
 //            dat, phat xung ngang, dat mode va khoi tao lai van toc.
-// Used by: command() calls this when Hercules sends P or F.
+// Used by: command() calls this when Hercules sends P, F or G.
 // -----------------------------
 static void arm(char key)
 {
@@ -301,13 +305,21 @@ static void arm(char key)
         say("Need valid A near and B far.\r\n"); return;
     }
     if (!Servo_Calibrated()) { say("Enter servo calibration in beam_config.h.\r\n"); return; }
-    if (key == 'F') {
+    if (key == 'F' || key == 'G') {
 #if BB_HAS_FIS
         if (!isfinite(BB_FIS_E_SCALE) || BB_FIS_E_SCALE == 0.0f ||
             !isfinite(BB_FIS_DE_SCALE) || BB_FIS_DE_SCALE == 0.0f ||
             !isfinite(BB_DIRECT_RAD_SCALE) || BB_DIRECT_RAD_SCALE == 0.0f ||
             !isfinite(BB_FIS_SLEW_RAD_S) || BB_FIS_SLEW_RAD_S < 0.0f) {
             say("Check the Fuzzy gains and slew limit in beam_config.h.\r\n");
+            return;
+        }
+        if (key == 'G' && !stall_configured()) {
+            say("G needs measured BB_STICTION_* and valid BB_STALL_*.\r\n");
+            return;
+        }
+        if (!stiction_configured()) {
+            say("Check BB_STICTION_* in beam_config.h.\r\n");
             return;
         }
 #else
@@ -323,12 +335,20 @@ static void arm(char key)
     }
     level(); mode = key;
 #if BB_HAS_FIS
-    if (mode == 'F') reset_fuzzy_angle(HAL_GetTick());
+    if (mode == 'F' || mode == 'G') {
+        reset_fuzzy_angle(HAL_GetTick());
+        if (mode == 'F') reset_stiction(&stiction, ref_mm);
+        else reset_stall(&stall_guard, HAL_GetTick(), ref_mm, x_mm);
+    }
 #endif
     have_sample = 0; vel_m_s = 0;
     say(key == 'P' ? "RUN PD\r\n" : "RUN FUZZY\r\n");
 #if BB_HAS_FIS
-    if (key == 'F') say("FIS FUzzy_Controller / Controller2 / Fuzzy.fis\r\n");
+    if (key == 'F' || key == 'G') {
+        say("FIS FUzzy_Controller / Controller2 / Fuzzy.fis\r\n");
+        if (key == 'G') say("RUN G STALL RECOVERY\r\n");
+        else say(stiction_enabled() ? "STICTION ON\r\n" : "STICTION OFF\r\n");
+    }
 #endif
 }
 
@@ -417,12 +437,12 @@ static void command(uint8_t k)
         if (mode != 'M') { say("Use N for manual.\r\n"); break; }
         Servo_Jog(key == '+' ? 1 : -1);
         break;
-    case 'P': case 'F': arm(key); break;
+    case 'P': case 'F': case 'G': arm(key); break;
     case '1': ref_mm = BB_SPAN_MM/3.0f; break;
     case '2': ref_mm = BB_SPAN_MM/2.0f; break;
     case '3': ref_mm = 2.0f*BB_SPAN_MM/3.0f; break;
     case '?':
-        say("A/B/V capture; N level, +/- jog, P/F run, S level stop, X off, 1/2/3 ref, R<mm>; custom ref\r\n");
+        say("A/B/V capture; N level, +/- jog, P/F run, G stall recovery, S level stop, X off, 1/2/3 ref, R<mm>; custom ref\r\n");
         break;
     default: break;
     }
@@ -496,6 +516,7 @@ static void service_uart(void)
 static void update(uint32_t stamp)
 {
     float previous = x_mm, dt;
+    float raw_velocity = 0.0f;
     uint32_t elapsed = stamp-last_valid;
     int calibrated = Sonar_PairOK(a_us,b_us);
     last_position_ok = 0;
@@ -512,7 +533,11 @@ static void update(uint32_t stamp)
         if (automatic()) {
             Servo_Level();
 #if BB_HAS_FIS
-            if (mode == 'F') reset_fuzzy_angle(stamp);
+            if (mode == 'F' || mode == 'G') {
+                reset_fuzzy_angle(stamp);
+                if (mode == 'F') interrupt_stiction(&stiction);
+                else interrupt_stall(&stall_guard, stamp, previous);
+            }
 #endif
             if (++missed >= 2U) { level(); say("FAULT echo/range; manual level.\r\n"); }
         }
@@ -525,13 +550,24 @@ static void update(uint32_t stamp)
     else {
         dt = elapsed * 0.001f;
         // Doi chenh lech x tu mm sang m truoc khi tinh van toc m/s.
-        vel_m_s += dt/(BB_VEL_FILTER_S+dt) * ((x_mm-previous)*0.001f/dt - vel_m_s);
+        raw_velocity = (x_mm-previous)*0.001f/dt;
+        vel_m_s += dt/(BB_VEL_FILTER_S+dt) * (raw_velocity - vel_m_s);
     }
     have_sample = 1; missed = 0; last_valid = stamp;
     if (automatic()) {
         float theta = control_rad((ref_mm-x_mm)*0.001f,-vel_m_s);
 #if BB_HAS_FIS
-        if (mode == 'F') theta = limit_fuzzy_angle(theta,stamp);
+        if (mode == 'F' || mode == 'G') {
+            float slew = BB_FIS_SLEW_RAD_S;
+            if (mode == 'G') {
+                theta = stall_angle(&stall_guard, stamp, ref_mm, x_mm, vel_m_s,
+                                    raw_velocity, theta, &slew);
+            } else {
+                theta = compensate_stiction(&stiction, stamp, ref_mm, x_mm, vel_m_s,
+                                            raw_velocity, theta, fuzzy_theta_cmd_rad, &slew);
+            }
+            theta = limit_fuzzy_angle(theta, stamp, slew);
+        }
 #endif
         Servo_CommandRad(theta);
     }
@@ -561,13 +597,23 @@ static void log_sample(uint32_t stamp)
     }
     say(line);
 #if BB_HAS_FIS
+    if (mode == 'G' && last_position_ok) {
+        snprintf(line, sizeof(line),
+                 "G stl=%c reason=%c pulses=%u spot=%u E_milli=%ld DE_milli=%ld "
+                 "theta_cmd_mdeg=%ld\r\n",
+                 (char)stall_guard.phase, stall_guard.reason, stall_guard.attempts,
+                 stall_guard.strikes, rounded(1000.0f * fis_error),
+                 rounded(1000.0f * fis_rate), rounded(57295.7795f * fuzzy_theta_cmd_rad));
+        say(line);
+    }
     if (mode == 'F' && last_position_ok) {
         snprintf(line, sizeof(line),
                  "F t_ms=%lu E_milli=%ld DE_milli=%ld u_milli=%ld "
-                 "theta_req_mdeg=%ld theta_cmd_mdeg=%ld\r\n",
+                 "theta_req_mdeg=%ld theta_cmd_mdeg=%ld stc=%c try=%u\r\n",
                  (unsigned long)stamp, rounded(1000.0f * fis_error), rounded(1000.0f * fis_rate),
                  rounded(1000.0f * fis_output), rounded(57295.7795f * fis_theta_req_rad),
-                 rounded(57295.7795f * fuzzy_theta_cmd_rad));
+                 rounded(57295.7795f * fuzzy_theta_cmd_rad),
+                 stiction_enabled() ? (char)stiction.phase : '-', stiction.attempts);
         say(line);
     }
 #endif
