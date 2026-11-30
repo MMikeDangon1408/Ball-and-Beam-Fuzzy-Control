@@ -5,7 +5,7 @@ Bài tập lớn môn **Nhập môn Điều khiển thông minh** tại Trườn
 ## Lưu đồ giải thuật
 
 - **Bản đi cùng firmware trong repo.** Tải tệp HTML và mở bằng trình duyệt. Tài liệu có 14 lưu đồ, từ `main()`, nhận lệnh USART2 và đo ECHO đến kiểm tra mẫu, PD, suy luận Sugeno, bù kẹt và ghi PWM vào TIM1. Bấm vào tên hàm trong sơ đồ để đọc mã tương ứng. [Mở tệp HTML trong repo][flow-html]
-- **Bản xem trực tuyến đã chia sẻ.** Minh họa cùng luồng chương trình với cấu hình PD lúc tạo trang là $K_p=5{,}8$. Bản HTML trong repo dùng giá trị firmware hiện tại $K_p=3{,}8$. [Xem lưu đồ trực tuyến][flow-online]
+- **Bản xem trực tuyến đã chia sẻ.** Minh họa cùng luồng chương trình với cấu hình PD lúc tạo trang là $K_p=5.8$. Bản HTML trong repo dùng giá trị firmware hiện tại $K_p=3.8$. [Xem lưu đồ trực tuyến][flow-online]
 
 ~~~mermaid
 flowchart TD
@@ -35,7 +35,7 @@ flowchart TD
 
 | Phần cứng | Kết nối và cấu hình |
 | --- | --- |
-| HC-SR04 | TRIG `PB0`, ECHO `PB1`. TIM2 đếm với bước $1\,\mu\mathrm{s}$ để đo độ rộng ECHO. |
+| HC-SR04 | TRIG `PB0`, ECHO `PB1`. TIM2 đếm với bước 1 µs để đo độ rộng ECHO. |
 | MG995 | `PE9`, `TIM1_CH1`. PWM 50 Hz, độ rộng xung lấy từ thanh ghi `CCR1`. |
 | USB–UART | USART2 TX `PA2`, RX `PA3`. **115200 baud, 8N1**. |
 
@@ -43,14 +43,14 @@ Cấu hình timer và UART nằm trong [tim.c][tim], [usart.c][usart] và [Ball_
 
 ### Đo vị trí và tính điều khiển
 
-`Beam_Task()` lên lịch đo danh định mỗi **70 ms**. `Sonar_PositionMm()` nội suy vị trí từ độ rộng ECHO. Mốc A ở $0\,\mathrm{mm}$, mốc B ở $250\,\mathrm{mm}$ theo `BB_SPAN_MM`. Với $w$ là độ rộng ECHO và $a,b$ là hai mốc đã hiệu chuẩn, $x_{\mathrm{mm}}=250(w-a)/(b-a)$.
+`Beam_Task()` lên lịch đo danh định mỗi **70 ms**. `Sonar_PositionMm()` nội suy vị trí từ độ rộng ECHO. Mốc A ở 0 mm và mốc B ở 250 mm theo `BB_SPAN_MM`. Với $w$ là độ rộng ECHO và $a,b$ là hai mốc đã hiệu chuẩn, $x_{\mathrm{mm}}=250(w-a)/(b-a)$.
 
 `update()` lấy sai phân vị trí giữa hai mẫu hợp lệ và lọc bậc nhất để có $\hat v$. Cả hai bộ điều khiển dùng sai số $e=10^{-3}(r_{\mathrm{mm}}-x_{\mathrm{mm}})$ tính bằng m và nhánh vận tốc $de=-\hat v$.
 
 | Mode | Cách tính góc |
 | --- | --- |
-| `P` | PD rời rạc, $\theta_P=-K_pe+K_d\hat v$. Cấu hình mặc định có $K_p=3{,}8$, $K_d=1{,}8$. |
-| `F` | FIS Sugeno suy luận trực tiếp **25 luật** từ $E=\operatorname{clip}(e/0{,}048)$ và $DE=\operatorname{clip}(de/0{,}109)$, cùng giới hạn trong $[-1,1]$. Đầu ra $u$ được đổi thành $\theta_{\mathrm{FIS}}=-0{,}4363323\,u$ rad. |
+| `P` | PD rời rạc, $\theta_P=-K_pe+K_d\hat v$. Cấu hình mặc định có $K_p=3.8$, $K_d=1.8$. |
+| `F` | Chuẩn hóa `E = e / 0.048` và `DE = de / 0.109`, rồi kẹp mỗi giá trị trong `[-1, 1]`. FIS Sugeno dùng hai đầu vào này để suy luận trực tiếp **25 luật**. Đổi đầu ra `u` thành góc `θ_FIS = −0.4363323 × u` rad. |
 
 Ở mode `F`, `stuck_update()` theo dõi vị trí lọc để phát hiện xe kẹt và chọn thông số riêng cho vùng gờ **80–120 mm**. Firmware cộng góc bù vào góc fuzzy, giới hạn tốc độ đổi góc ở **1,5 rad/s**, rồi mới cộng góc nhích. `Servo_CommandRad()` nội suy góc lệnh sang PWM theo hai mốc hiệu chuẩn quanh xung ngang mặc định **1470 µs**.
 
@@ -66,7 +66,7 @@ Cấu hình timer và UART nằm trong [tim.c][tim], [usart.c][usart] và [Ball_
 1. Mở [Ball_and_Beam_test.uvprojx][keil] trong **Keil µVision 5**, chọn **Build Target** rồi nạp STM32. Project dùng **Arm Compiler 5.06 update 6** và **Keil STM32F4xx_DFP 3.1.1** cho STM32F407VGTx.
 2. Kết nối UART ở **115200 baud, 8N1**. Gửi `?` để đọc lệnh và `S` để đưa servo về mốc ngang.
 3. Khi cần hiệu chuẩn, đặt xe lần lượt tại A và B, gửi `A`, `B` rồi kiểm tra tại một điểm đã biết bằng `V`. Mỗi lượt thử 21 mẫu, lấy trung vị khi có ít nhất 17 mẫu hợp lệ.
-4. Đặt đích, ví dụ `R100;` cho $100\,\mathrm{mm}$ tính từ A. Khi board có mẫu vị trí hợp lệ, gửi `P` hoặc `F`.
+4. Đặt đích, ví dụ `R100;` cho 100 mm tính từ A. Khi board có mẫu vị trí hợp lệ, gửi `P` hoặc `F`.
 
 | Lệnh | Chức năng |
 | --- | --- |
@@ -82,7 +82,7 @@ Khi đang chạy tự động, firmware giữ PWM ở mẫu ECHO lỗi đầu ti
 
 ## Mô phỏng và MATLAB GUI
 
-**Simulink.** Từ thư mục gốc repo trong MATLAB R2024b, chạy đoạn dưới đây rồi bấm **Run**. `thongso.m` nạp tham số cho mô hình xe trên thanh, với chu kỳ mẫu khai báo $T_s=0{,}01\,\mathrm{s}$. Bộ Sugeno trong thư mục có hai đầu vào `e`, `de` và 25 luật. [Mô hình và tệp tham số][simulation]
+**Simulink.** Từ thư mục gốc repo trong MATLAB R2024b, chạy đoạn dưới đây rồi bấm **Run**. `thongso.m` nạp tham số cho mô hình xe trên thanh, với chu kỳ mẫu khai báo $T_s=0.01$ s. Bộ Sugeno trong thư mục có hai đầu vào `e`, `de` và 25 luật. [Mô hình và tệp tham số][simulation]
 
 ~~~matlab
 cd(fullfile('Ball-and-Beam-Fuzzy-Control', 'Ball_Beam', ...
