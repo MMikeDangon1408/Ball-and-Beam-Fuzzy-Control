@@ -1,105 +1,130 @@
-# Ball-and-Beam-Fuzzy-Control
+# Ball & Beam Fuzzy Control
 
-Simulink models and STM32F407 firmware for ball-and-beam fuzzy control
+Bài tập lớn môn **Nhập môn Điều khiển thông minh** tại Trường Đại học Bách khoa, ĐHQG-HCM. STM32F407 đọc vị trí xe lăn trên thanh bằng HC-SR04, tính lệnh điều khiển PD hoặc fuzzy Sugeno rồi phát PWM cho servo MG995. Repo có firmware Keil/CubeMX, mô hình Simulink và MATLAB GUI để gửi lệnh, theo dõi đáp ứng và lưu log.
 
-Bài tập lớn môn **Nhập môn Điều khiển thông minh** tại Trường Đại học Bách khoa, ĐHQG-HCM. Mục tiêu là điều khiển vị trí quả bóng trên thanh nghiêng và khảo sát khả năng bám điểm đặt, đáp ứng khi có nhiễu của bộ PD và các cấu trúc điều khiển mờ.
+## Lưu đồ giải thuật
 
-## Nguyên lý hoạt động
+- **Bản đi cùng firmware trong repo.** Tải tệp HTML và mở bằng trình duyệt. Tài liệu có 14 lưu đồ, từ `main()`, nhận lệnh USART2 và đo ECHO đến kiểm tra mẫu, PD, suy luận Sugeno, bù kẹt và ghi PWM vào TIM1. Bấm vào tên hàm trong sơ đồ để đọc mã tương ứng. [Mở tệp HTML trong repo][flow-html]
+- **Bản xem trực tuyến đã chia sẻ.** Minh họa cùng luồng chương trình với cấu hình PD lúc tạo trang là $K_p=5{,}8$. Bản HTML trong repo dùng giá trị firmware hiện tại $K_p=3{,}8$. [Xem lưu đồ trực tuyến][flow-online]
 
-Servo MG995 thay đổi góc nghiêng của thanh, làm quả bóng lăn dọc theo thanh. Cảm biến HC-SR04 đặt ở một đầu thanh đo khoảng cách tới bóng. STM32F407 quy đổi số đo thành vị trí, so sánh với điểm đặt và phát PWM cho servo.
-
-```mermaid
+~~~mermaid
 flowchart TD
-    R["Vị trí đặt"] --> C["Bộ điều khiển trên STM32F407"]
-    C -->|PWM| M["Servo MG995"]
-    M -->|Góc nghiêng| B["Thanh và quả bóng"]
-    B -->|Vị trí bóng| S["Cảm biến HC-SR04"]
-    S -->|Độ rộng xung ECHO| C
-```
+    A["main() khởi tạo ngoại vi"] --> B["Beam_Task() xử lý USART2"]
+    R["Điểm đặt r_mm"] --> C["update() kiểm tra vị trí và lọc vận tốc"]
+    B -->|"Đến lượt đo"| S["Sonar_ReadUs() đo ECHO bằng TIM2"]
+    S --> C
+    C -->|"Mode P, mẫu đạt"| P["PD"]
+    C -->|"Mode F, mẫu đạt"| F["Sugeno, bù kẹt và giới hạn tốc độ đổi góc"]
+    P --> M["Servo_CommandRad()"]
+    F --> M
+    M -->|"TIM1 CH1 phát PWM"| X["MG995 nghiêng thanh"]
+    X -->|"Vị trí xe mới"| S
+~~~
 
-| Thành phần | Vai trò | Tín hiệu trong firmware |
-| --- | --- | --- |
-| STM32F407VGTx | Đo xung, tính điều khiển và truyền dữ liệu | TIM2, TIM1 và USART2 |
-| HC-SR04 | Đo vị trí dọc thanh qua thời gian phản hồi siêu âm | TRIG trên `PB0`, ECHO trên `PB1`. TIM2 đo độ rộng ECHO theo µs |
-| MG995 | Thay đổi góc nghiêng qua cơ cấu tay đòn | PWM 50 Hz từ `PE9` (`TIM1_CH1`) |
-| UART | Gửi lệnh hiệu chuẩn, chọn điểm đặt và ghi dữ liệu | `PA2` (TX), `PA3` (RX), **115200 baud, 8N1** |
+## Cấu trúc repo
 
-## Mô hình và bộ điều khiển
+| Thành phần | Mở tệp hoặc thư mục |
+| --- | --- |
+| Lưu đồ và trình tra mã | [docs/index.html][flow-html] |
+| Firmware STM32F407 | [Ball_and_Beam_test][firmware] · [Project Keil][keil] · [Cấu hình CubeMX][ioc] |
+| Mô phỏng Sugeno | [Car_and_Beam][simulation] · [FUzzy_Controller.slx][simulink] · [Fuzzy.fis][fis] |
+| Giao diện điều khiển và thu log | [BallBeamGUI.m][gui] · [Hướng dẫn GUI][gui-guide] |
+| Datasheet và tài liệu môn học | [Datasheet][datasheet] · [Reference_Paper][papers] |
 
-Trong mô hình Simulink, $x$ là vị trí dọc thanh, $\theta$ là góc tay đòn servo và $\alpha$ là góc nghiêng của thanh. Khối **Ball-Beam Lagrangian Model** tính gia tốc dọc thanh theo biểu thức dưới đây. $m$, $R$ và $J$ lần lượt là khối lượng, bán kính và mômen quán tính của bóng, $g$ là hệ số trọng trường có dấu, $L$ là chiều dài thanh và $d$ là chiều dài tay đòn trong mô hình.
+## Firmware STM32F407
 
-```math
-\alpha=\frac{d}{L}\theta,
-\qquad
-J=\frac{2}{5}mR^2,
-\qquad
-\ddot{x}=\frac{mx\dot{\alpha}^{2}-mg\sin\alpha}{m+J/R^2}.
-```
+| Phần cứng | Kết nối và cấu hình |
+| --- | --- |
+| HC-SR04 | TRIG `PB0`, ECHO `PB1`. TIM2 đếm với bước $1\,\mu\mathrm{s}$ để đo độ rộng ECHO. |
+| MG995 | `PE9`, `TIM1_CH1`. PWM 50 Hz, độ rộng xung lấy từ thanh ghi `CCR1`. |
+| USB–UART | USART2 TX `PA2`, RX `PA3`. **115200 baud, 8N1**. |
 
-| Mô hình chính | Cấu trúc điều khiển | Tín hiệu để quan sát |
-| --- | --- | --- |
-| [Fuzzy_PD.slx](Ball-and-Beam-Fuzzy-Control/simulation/gain_scheduling/Fuzzy_PD.slx) | Hai nhánh dùng cùng mô hình đối tượng. Nhánh chuẩn dùng $K_p=12$, $K_i=0$, $K_d=7$. Nhánh gain scheduling dùng [Mamdani FIS 9 luật](Ball-and-Beam-Fuzzy-Control/simulation/gain_scheduling/Fuzzy_BnB.fis) nhận sai số và biến thiên sai số đã chuẩn hóa. Cấu hình hiện tại điều chỉnh $K_p$ và giữ $K_d=7$. | `Scope` cho vị trí và điểm đặt, `Theta` và `Theta1` cho góc lệnh |
-| [FUzzy_Controller.slx](Ball-and-Beam-Fuzzy-Control/simulation/direct_fuzzy/FUzzy_Controller.slx) | [Sugeno FIS 25 luật](Ball-and-Beam-Fuzzy-Control/simulation/direct_fuzzy/Fuzzy.fis) tính đầu ra chuẩn hóa từ sai số và biến thiên sai số. Đầu ra qua hệ số $\pi/3$ để thành góc lệnh tính theo radian. Mô hình có một nhánh đặt nhiễu và một nhánh chuẩn. | `Scope5` cho nhánh có nhiễu, `Scope2` cho nhánh còn lại |
+Cấu hình timer và UART nằm trong [tim.c][tim], [usart.c][usart] và [Ball_and_Beam_test.ioc][ioc].
 
-Hai tệp `thongso.m` đặt $T_s=0.01\,\text{s}$ và dùng bộ tham số cơ khí, quy ước dấu của $g$ riêng. Đoạn A–B trên phần cứng được đặt bằng `BB_SPAN_MM`.
+### Đo vị trí và tính điều khiển
 
-### Chạy mô phỏng
+`Beam_Task()` lên lịch đo danh định mỗi **70 ms**. `Sonar_PositionMm()` nội suy vị trí từ độ rộng ECHO. Mốc A ở $0\,\mathrm{mm}$, mốc B ở $250\,\mathrm{mm}$ theo `BB_SPAN_MM`. Với $w$ là độ rộng ECHO và $a,b$ là hai mốc đã hiệu chuẩn, $x_{\mathrm{mm}}=250(w-a)/(b-a)$.
 
-Các tệp `.slx` được lưu bằng **MATLAB R2024b**. Cần có **Simulink**, **Fuzzy Logic Toolbox** và **Control System Toolbox**. Đặt **Current Folder** của MATLAB tại gốc repo, rồi chạy đoạn lệnh cho mô hình gain scheduling.
+`update()` lấy sai phân vị trí giữa hai mẫu hợp lệ và lọc bậc nhất để có $\hat v$. Cả hai bộ điều khiển dùng sai số $e=10^{-3}(r_{\mathrm{mm}}-x_{\mathrm{mm}})$ tính bằng m và nhánh vận tốc $de=-\hat v$.
 
-```matlab
-cd(fullfile('Ball-and-Beam-Fuzzy-Control', 'simulation', 'gain_scheduling'))
-thongso
-open_system('Fuzzy_PD')
-```
+| Mode | Cách tính góc |
+| --- | --- |
+| `P` | PD rời rạc, $\theta_P=-K_pe+K_d\hat v$. Cấu hình mặc định có $K_p=3{,}8$, $K_d=1{,}8$. |
+| `F` | FIS Sugeno suy luận trực tiếp **25 luật** từ $E=\operatorname{clip}(e/0{,}048)$ và $DE=\operatorname{clip}(de/0{,}109)$, cùng giới hạn trong $[-1,1]$. Đầu ra $u$ được đổi thành $\theta_{\mathrm{FIS}}=-0{,}4363323\,u$ rad. |
 
-Với mô hình fuzzy xuất góc trực tiếp, bắt đầu lại từ gốc repo và chạy đoạn lệnh sau.
+Ở mode `F`, `stuck_update()` theo dõi vị trí lọc để phát hiện xe kẹt và chọn thông số riêng cho vùng gờ **80–120 mm**. Firmware cộng góc bù vào góc fuzzy, giới hạn tốc độ đổi góc ở **1,5 rad/s**, rồi mới cộng góc nhích. `Servo_CommandRad()` nội suy góc lệnh sang PWM theo hai mốc hiệu chuẩn quanh xung ngang mặc định **1470 µs**.
 
-```matlab
-cd(fullfile('Ball-and-Beam-Fuzzy-Control', 'simulation', 'direct_fuzzy'))
-thongso
-open_system('FUzzy_Controller')
-```
+| Tệp nguồn | Nơi đọc hoặc chỉnh |
+| --- | --- |
+| [main.c][main-c] · [ball_beam.c][beam-c] | Khởi tạo ngoại vi, xử lý lệnh, kiểm tra mẫu, điều khiển và bù kẹt. |
+| [hcsr04.c][sonar-c] · [mg995.c][servo-c] | Đo ECHO, nội suy vị trí và đổi góc sang PWM. |
+| [beam_config.h][beam-config] | Mốc A/B, servo, gain, chu kỳ đo và ngưỡng bù kẹt. |
+| [beam_fis_table.h][fis-header] | Hai tập tham số hàm thuộc và ma trận hằng số của 25 luật. `BB_HAS_FIS` và `BB_FIS_MF` đều được bật. |
 
-Bấm **Run** và mở Scope tương ứng. Mỗi thư mục cũng có một mô hình `mophong.slx` dùng tệp tham số cùng thư mục. Bản [mophong.slx trong direct_fuzzy](Ball-and-Beam-Fuzzy-Control/simulation/direct_fuzzy/mophong.slx) đọc dữ liệu kịch bản từ [Fuzzy_PID.mat](Ball-and-Beam-Fuzzy-Control/simulation/direct_fuzzy/Fuzzy_PID.mat).
+### Build và vận hành
 
-## Firmware và hiệu chuẩn
-
-[ball_beam.c](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/Core/Src/ball_beam.c) điều phối thu mẫu, chế độ làm việc và tính điều khiển. [hcsr04.c](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/Core/Src/hcsr04.c) đo xung và quy đổi vị trí. [mg995.c](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/Core/Src/mg995.c) nội suy góc lệnh sang độ rộng xung PWM theo các mốc đã hiệu chuẩn.
-
-### Đo vị trí và đóng vòng
-
-Firmware dùng hai vạch hiệu chuẩn A và B trên thanh. A là đầu gần cảm biến và được quy ước là $0\,\text{mm}$. B là đầu xa, cách A một đoạn $L_{AB}=270\,\text{mm}$ theo cấu hình hiện tại. Với $t_A$ và $t_B$ là độ rộng ECHO đo tại hai vạch, vị trí $x_{\mathrm{mm}}$ của bóng ứng với xung $t_{\mathrm{ECHO}}$ được nội suy theo công thức sau.
-
-```math
-x_{\mathrm{mm}} = L_{AB}\frac{t_{\mathrm{ECHO}}-t_A}{t_B-t_A}.
-```
-
-Lịch đọc cảm biến đặt khoảng thời gian tối thiểu **70 ms** giữa hai lượt đo. Firmware dùng chênh lệch vị trí và thời gian giữa hai mẫu hợp lệ để ước lượng vận tốc, rồi lọc bậc nhất trước khi dùng cho nhánh D. Trong chế độ PD, $e=x_{\mathrm{ref}}-x$ và tín hiệu nhánh D lấy theo $-\hat v$. Góc lệnh được quy đổi sang PWM theo mốc ngang và hai mốc lệch góc đã đo trên cơ cấu.
-
-Chế độ fuzzy trên STM32 dùng bảng tra và nội suy song tuyến tính. Bảng một đầu ra tạo lệnh góc, còn bảng hai đầu ra dùng trọng số nhân với $K_p$ và $K_d$ nền. Trong `Fuzzy_PD.slx`, đầu ra FIS đi qua nhánh **cộng hiệu chỉnh** vào gain nền. Khi dùng [export_beam_fis.m](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/export_beam_fis.m) để tạo bảng, cần đối chiếu cách áp dụng đầu ra FIS, đơn vị và dấu của góc, hệ số chuẩn hóa và chu kỳ lấy mẫu.
-
-### Build và giao tiếp UART
-
-1. Mở [Ball_and_Beam_test.uvprojx](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/MDK-ARM/Ball_and_Beam_test.uvprojx) trong **Keil µVision 5**. Target dùng **Arm Compiler 5.06 update 6** và device pack **Keil STM32F4xx_DFP 3.1.1**. Cấu hình chân và timer nằm trong [Ball_and_Beam_test.ioc](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/Ball_and_Beam_test.ioc).
-2. Chọn **Project → Build Target**. Khi chạy trên board, mở terminal UART đúng cấu hình và gửi một ký tự `?` để xem lệnh.
-3. Giữ bóng yên tại A rồi gửi `A`. Lặp lại ở B với `B`. Mỗi lượt thu 21 mẫu và dùng trung vị nếu có ít nhất 17 mẫu hợp lệ. Khi có `ready=1`, đặt bóng tại một vị trí đã biết và gửi `V` để kiểm tra giá trị `batch_x_mm`.
+1. Mở [Ball_and_Beam_test.uvprojx][keil] trong **Keil µVision 5**, chọn **Build Target** rồi nạp STM32. Project dùng **Arm Compiler 5.06 update 6** và **Keil STM32F4xx_DFP 3.1.1** cho STM32F407VGTx.
+2. Kết nối UART ở **115200 baud, 8N1**. Gửi `?` để đọc lệnh và `S` để đưa servo về mốc ngang.
+3. Khi cần hiệu chuẩn, đặt xe lần lượt tại A và B, gửi `A`, `B` rồi kiểm tra tại một điểm đã biết bằng `V`. Mỗi lượt thử 21 mẫu, lấy trung vị khi có ít nhất 17 mẫu hợp lệ.
+4. Đặt đích, ví dụ `R100;` cho $100\,\mathrm{mm}$ tính từ A. Khi board có mẫu vị trí hợp lệ, gửi `P` hoặc `F`.
 
 | Lệnh | Chức năng |
 | --- | --- |
-| `A`, `B`, `V` | Thu mẫu tại hai vạch hiệu chuẩn hoặc kiểm tra vị trí tại một điểm |
-| `N`, `+`, `-` | Về mốc ngang và tăng hoặc giảm độ rộng xung khi ở chế độ tay |
-| `1`, `2`, `3` | Đổi điểm đặt sang 90, 135 hoặc 180 mm tính từ A với đoạn đo 270 mm |
-| `P`, `F` | Yêu cầu chế độ PD hoặc fuzzy sau khi hiệu chuẩn và cấu hình bộ điều khiển |
-| `S`, `X` | Dừng điều khiển và về mốc ngang hoặc tắt phát PWM |
+| `A`, `B`, `V` | Thu hai mốc ECHO hoặc kiểm tra vị trí đã hiệu chuẩn. |
+| `R<mm>;` | Đặt đích theo mm, ví dụ `R100;`. Điểm đặt lúc khởi động là 125 mm. |
+| `1`, `2`, `3` | Gọi các điểm đặt nhanh. Mặc định `2` là 200 mm, `3` là 50 mm. Đặt `BB_REF1_MM` trước khi dùng phím `1`. |
+| `P`, `F` | Chạy PD hoặc fuzzy Sugeno. |
+| `K` | Bật hoặc tắt bù kẹt và cú nhích của mode `F`. |
+| `N`, `+`, `-` | Về ngang và chỉnh xung servo trong chế độ tay. |
+| `S`, `X` | Dừng điều khiển. `S` giữ xung ngang, `X` tắt PWM. |
 
-Khi có vị trí đã hiệu chuẩn, firmware ghi `t_ms`, `r_mm`, `x_mm`, `v_mm_s`, `ok` và `pwm_us` qua UART. Trong chế độ tự động, firmware đưa servo về mốc ngang khi mẫu vị trí lỗi và chuyển sang chế độ tay nếu lỗi lặp lại hai mẫu liên tiếp.
+Khi đang chạy tự động, firmware giữ PWM ở mẫu ECHO lỗi đầu tiên. Hai mẫu lỗi liên tiếp đưa servo về ngang và chuyển sang mode `M`. Log chính có `t_ms`, `r_mm`, `x_mm`, `v_mm_s`, `ok` và `pwm_us`. Mode `F` còn ghi `E_milli`, `DE_milli`, `u_milli` và các góc tính theo mili độ, gồm góc fuzzy yêu cầu, góc sau giới hạn tốc độ, góc bù và góc nhích. [Chi tiết luồng xử lý và log][flow-html]
 
-**Trạng thái hiện tại.** Firmware khởi động với PWM tắt. Bản trong repo phục vụ đo, kiểm tra servo và hiệu chuẩn. Cặp A/B lưu sẵn trong [beam_config.h](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/Core/Inc/beam_config.h) có chênh lệch 2262 µs, ngoài khoảng 1260–1890 µs mà cấu hình đoạn đo 270 mm chấp nhận. Cần đo lại A/B, hiệu chuẩn servo và đặt gain PD trước khi dùng `P`. Chế độ `F` còn cần bảng tra và hệ số chuẩn hóa. [beam_fis_table.h](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/Core/Inc/beam_fis_table.h) hiện đặt `BB_HAS_FIS = 0`.
+## Mô phỏng và MATLAB GUI
+
+**Simulink.** Từ thư mục gốc repo trong MATLAB R2024b, chạy đoạn dưới đây rồi bấm **Run**. `thongso.m` nạp tham số cho mô hình xe trên thanh, với chu kỳ mẫu khai báo $T_s=0{,}01\,\mathrm{s}$. Bộ Sugeno trong thư mục có hai đầu vào `e`, `de` và 25 luật. [Mô hình và tệp tham số][simulation]
+
+~~~matlab
+cd(fullfile('Ball-and-Beam-Fuzzy-Control', 'Ball_Beam', ...
+            'Ball-and-Beam-Fuzzy-Control', 'Car_and_Beam'))
+thongso
+open_system('FUzzy_Controller')
+~~~
+
+**MATLAB GUI.** Trở lại gốc repo, chạy các lệnh dưới đây hoặc mở `Mo_Ball_Beam_GUI.cmd` trong thư mục `Ball_Beam`. Có thể chọn **Chạy thử** để xem dữ liệu mô phỏng. Khi đo thật, đóng Hercules nếu đang giữ cổng COM, kết nối board và dùng GUI để đặt đích, theo dõi đáp ứng, xuất CSV hoặc lưu hình. Tab FIS dùng **Fuzzy Logic Toolbox**. [Hướng dẫn GUI][gui-guide]
+
+~~~matlab
+cd(fullfile('Ball-and-Beam-Fuzzy-Control', 'Ball_Beam'))
+BallBeamGUI
+~~~
 
 ## Tài liệu tham khảo và giấy phép
 
 - Cristiano Osinski và cộng sự, *Control of Ball and Beam System Using Fuzzy PID Controller*, INDUSCON 2018. [DOI 10.1109/INDUSCON.2018.8627251](https://doi.org/10.1109/INDUSCON.2018.8627251)
-- Mô hình đối tượng tham chiếu. [ballcl.slx trong Project-I-Ball-And-Beam-Control](https://github.com/gavnk/Project-I-Ball-And-Beam-Control/blob/main/ballcl.slx)
-- Giấy phép tại gốc repo. [MIT License](LICENSE)
-- Giấy phép của thư viện đi kèm firmware. [STM32F4 HAL](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/Drivers/STM32F4xx_HAL_Driver/LICENSE.txt) · [CMSIS](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/Drivers/CMSIS/LICENSE.txt) · [CMSIS Device](Ball-and-Beam-Fuzzy-Control/firmware/Ball_and_Beam_test/Drivers/CMSIS/Device/ST/STM32F4xx/LICENSE.txt)
+- [MIT License của repo][license]
+- Giấy phép thư viện đi kèm project. [STM32F4 HAL][hal-license] · [CMSIS][cmsis-license] · [CMSIS Device][device-license]
+
+[flow-html]: docs/index.html
+[flow-online]: https://so-do-stm32-ball-and-beam.juicygoat16.chatgpt.site
+[firmware]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test
+[keil]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/MDK-ARM/Ball_and_Beam_test.uvprojx
+[ioc]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Ball_and_Beam_test.ioc
+[simulation]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Car_and_Beam
+[simulink]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Car_and_Beam/FUzzy_Controller.slx
+[fis]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Car_and_Beam/Fuzzy.fis
+[gui]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/BallBeamGUI.m
+[gui-guide]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/HUONG_DAN_GUI.md
+[datasheet]: Ball-and-Beam-Fuzzy-Control/Datasheet
+[papers]: Ball-and-Beam-Fuzzy-Control/Reference_Paper
+[main-c]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Core/Src/main.c
+[beam-c]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Core/Src/ball_beam.c
+[sonar-c]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Core/Src/hcsr04.c
+[servo-c]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Core/Src/mg995.c
+[tim]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Core/Src/tim.c
+[usart]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Core/Src/usart.c
+[beam-config]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Core/Inc/beam_config.h
+[fis-header]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Core/Inc/beam_fis_table.h
+[license]: LICENSE
+[hal-license]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Drivers/STM32F4xx_HAL_Driver/LICENSE.txt
+[cmsis-license]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Drivers/CMSIS/LICENSE.txt
+[device-license]: Ball-and-Beam-Fuzzy-Control/Ball_Beam/Ball-and-Beam-Fuzzy-Control/Ball_and_Beam_test/Drivers/CMSIS/Device/ST/STM32F4xx/LICENSE.txt
