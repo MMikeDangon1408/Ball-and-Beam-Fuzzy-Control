@@ -98,7 +98,6 @@ BallBeamGUI
 
 ## References and licenses
 
-- Cristiano Osinski et al., *Control of Ball and Beam System Using Fuzzy PID Controller*, INDUSCON 2018. [DOI 10.1109/INDUSCON.2018.8627251](https://doi.org/10.1109/INDUSCON.2018.8627251)
 - [Repository MIT License][license]
 - Bundled library licenses. [STM32F4 HAL][hal-license] · [CMSIS][cmsis-license] · [CMSIS Device][device-license]
 
