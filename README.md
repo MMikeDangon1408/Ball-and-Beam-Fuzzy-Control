@@ -1,7 +1,5 @@
 # Ball & Beam Fuzzy Control
 
-A course project for **Introduction to Intelligent Control** at Ho Chi Minh City University of Technology, VNU-HCM. The STM32F407 measures the cart's position along the beam with an HC-SR04 ultrasonic sensor, computes a PD or Sugeno fuzzy control command, and drives the MG995 servo with PWM. The repository includes the Keil and STM32CubeMX firmware project, a Simulink model, and a MATLAB GUI for sending commands, monitoring the response, and saving logs.
-
 ## Firmware flowcharts
 
 - **Version included with the firmware.** Download the HTML file and open it in a browser. Its 14 flowcharts cover peripheral initialization in `main()`, USART2 commands, ECHO measurement, sample validation, PD control, Sugeno inference, stall compensation, and PWM updates on TIM1. Select a function name in a diagram to view its source code. [Open the HTML file in the repository][flow-html]
