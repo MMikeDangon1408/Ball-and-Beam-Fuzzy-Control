@@ -1,88 +1,88 @@
 # Ball & Beam Fuzzy Control
 
-Bài tập lớn môn **Nhập môn Điều khiển thông minh** tại Trường Đại học Bách khoa, ĐHQG-HCM. STM32F407 đọc vị trí xe lăn trên thanh bằng HC-SR04, tính lệnh điều khiển PD hoặc fuzzy Sugeno rồi phát PWM cho servo MG995. Repo có firmware Keil/CubeMX, mô hình Simulink và MATLAB GUI để gửi lệnh, theo dõi đáp ứng và lưu log.
+A course project for **Introduction to Intelligent Control** at Ho Chi Minh City University of Technology, VNU-HCM. The STM32F407 measures the cart's position along the beam with an HC-SR04 ultrasonic sensor, computes a PD or Sugeno fuzzy control command, and drives the MG995 servo with PWM. The repository includes the Keil and STM32CubeMX firmware project, a Simulink model, and a MATLAB GUI for sending commands, monitoring the response, and saving logs.
 
-## Lưu đồ giải thuật
+## Firmware flowcharts
 
-- **Bản đi cùng firmware trong repo.** Tải tệp HTML và mở bằng trình duyệt. Tài liệu có 14 lưu đồ, từ `main()`, nhận lệnh USART2 và đo ECHO đến kiểm tra mẫu, PD, suy luận Sugeno, bù kẹt và ghi PWM vào TIM1. Bấm vào tên hàm trong sơ đồ để đọc mã tương ứng. [Mở tệp HTML trong repo][flow-html]
-- **Bản xem trực tuyến đã chia sẻ.** Minh họa cùng luồng chương trình với cấu hình PD lúc tạo trang là $K_p=5.8$. Bản HTML trong repo dùng giá trị firmware hiện tại $K_p=3.8$. [Xem lưu đồ trực tuyến][flow-online]
+- **Version included with the firmware.** Download the HTML file and open it in a browser. Its 14 flowcharts cover peripheral initialization in `main()`, USART2 commands, ECHO measurement, sample validation, PD control, Sugeno inference, stall compensation, and PWM updates on TIM1. Select a function name in a diagram to view its source code. [Open the HTML file in the repository][flow-html]
+- **Online version.** This version illustrates the same program flow and shows the PD setting used when the page was created, $K_p=5.8$. The HTML file in the repository shows the current firmware setting of $K_p=3.8$. [View the online flowcharts][flow-online]
 
 ~~~mermaid
 flowchart TD
-    A["main() khởi tạo ngoại vi"] --> B["Beam_Task() xử lý USART2"]
-    R["Điểm đặt r_mm"] --> C["update() kiểm tra vị trí và lọc vận tốc"]
-    B -->|"Đến lượt đo"| S["Sonar_ReadUs() đo ECHO bằng TIM2"]
+    A["main() initializes peripherals"] --> B["Beam_Task() handles USART2"]
+    R["Position setpoint r_mm"] --> C["update() validates position and filters velocity"]
+    B -->|"Measurement due"| S["Sonar_ReadUs() measures ECHO with TIM2"]
     S --> C
-    C -->|"Mode P, mẫu đạt"| P["PD"]
-    C -->|"Mode F, mẫu đạt"| F["Sugeno, bù kẹt và giới hạn tốc độ đổi góc"]
+    C -->|"Mode P, valid sample"| P["PD control"]
+    C -->|"Mode F, valid sample"| F["Sugeno control, stall compensation, and angle rate limiting"]
     P --> M["Servo_CommandRad()"]
     F --> M
-    M -->|"TIM1 CH1 phát PWM"| X["MG995 nghiêng thanh"]
-    X -->|"Vị trí xe mới"| S
+    M -->|"TIM1 CH1 generates PWM"| X["MG995 tilts the beam"]
+    X -->|"New cart position"| S
 ~~~
 
-## Cấu trúc repo
+## Repository structure
 
-| Thành phần | Mở tệp hoặc thư mục |
+| Component | Files and folders |
 | --- | --- |
-| Lưu đồ và trình tra mã | [docs/index.html][flow-html] |
-| Firmware STM32F407 | [Ball_and_Beam_test][firmware] · [Project Keil][keil] · [Cấu hình CubeMX][ioc] |
-| Mô phỏng Sugeno | [Car_and_Beam][simulation] · [FUzzy_Controller.slx][simulink] · [Fuzzy.fis][fis] |
-| Giao diện điều khiển và thu log | [BallBeamGUI.m][gui] · [Hướng dẫn GUI][gui-guide] |
-| Datasheet và tài liệu môn học | [Datasheet][datasheet] · [Reference_Paper][papers] |
+| Flowcharts and source browser | [docs/index.html][flow-html] |
+| STM32F407 firmware | [Ball_and_Beam_test][firmware] · [Keil project][keil] · [CubeMX configuration][ioc] |
+| Sugeno simulation | [Car_and_Beam][simulation] · [FUzzy_Controller.slx][simulink] · [Fuzzy.fis][fis] |
+| Control interface and data logging | [BallBeamGUI.m][gui] · [GUI guide][gui-guide] |
+| Datasheets and course materials | [Datasheet][datasheet] · [Reference_Paper][papers] |
 
-## Firmware STM32F407
+## STM32F407 firmware
 
-| Phần cứng | Kết nối và cấu hình |
+| Hardware | Connections and configuration |
 | --- | --- |
-| HC-SR04 | TRIG `PB0`, ECHO `PB1`. TIM2 đếm với bước 1 µs để đo độ rộng ECHO. |
-| MG995 | `PE9`, `TIM1_CH1`. PWM 50 Hz, độ rộng xung lấy từ thanh ghi `CCR1`. |
-| USB–UART | USART2 TX `PA2`, RX `PA3`. **115200 baud, 8N1**. |
+| HC-SR04 | TRIG on `PB0`, ECHO on `PB1`. TIM2 measures the ECHO pulse width with a 1 µs timer tick. |
+| MG995 | `PE9`, `TIM1_CH1`. PWM runs at 50 Hz and the `CCR1` register sets the pulse width. |
+| USB–UART adapter | USART2 TX on `PA2` and RX on `PA3`. **115200 baud, 8N1**. |
 
-Cấu hình timer và UART nằm trong [tim.c][tim], [usart.c][usart] và [Ball_and_Beam_test.ioc][ioc].
+Timer and UART settings are defined in [tim.c][tim], [usart.c][usart], and [Ball_and_Beam_test.ioc][ioc].
 
-### Đo vị trí và tính điều khiển
+### Position measurement and control
 
-`Beam_Task()` lên lịch đo danh định mỗi **70 ms**. `Sonar_PositionMm()` nội suy vị trí từ độ rộng ECHO. Mốc A ở 0 mm và mốc B ở 250 mm theo `BB_SPAN_MM`. Với $w$ là độ rộng ECHO và $a,b$ là hai mốc đã hiệu chuẩn, $x_{\mathrm{mm}}=250(w-a)/(b-a)$.
+`Beam_Task()` schedules measurements at a nominal interval of **70 ms**. `Sonar_PositionMm()` converts ECHO pulse width to position by linear interpolation. Calibration point A is at 0 mm and point B is at 250 mm, as defined by `BB_SPAN_MM`. Given an ECHO pulse width $w$ and calibrated pulse widths $a$ and $b$, the position is $x_{\mathrm{mm}}=250(w-a)/(b-a)$.
 
-`update()` lấy sai phân vị trí giữa hai mẫu hợp lệ và lọc bậc nhất để có $\hat v$. Cả hai bộ điều khiển dùng sai số $e=10^{-3}(r_{\mathrm{mm}}-x_{\mathrm{mm}})$ tính bằng m và nhánh vận tốc $de=-\hat v$.
+`update()` estimates velocity from the position difference between two valid samples and applies a first-order filter to obtain $\hat v$. Both controllers use a position error in meters, $e=10^{-3}(r_{\mathrm{mm}}-x_{\mathrm{mm}})$, and a velocity feedback term $\mathrm{de}=-\hat v$.
 
-| Mode | Cách tính góc |
+| Mode | Angle calculation |
 | --- | --- |
-| `P` | PD rời rạc, $\theta_P=-K_pe+K_d\hat v$. Cấu hình mặc định có $K_p=3.8$, $K_d=1.8$. |
-| `F` | Chuẩn hóa `E = e / 0.048` và `DE = de / 0.109`, rồi kẹp mỗi giá trị trong `[-1, 1]`. FIS Sugeno dùng hai đầu vào này để suy luận trực tiếp **25 luật**. Đổi đầu ra `u` thành góc `θ_FIS = −0.4363323 × u` rad. |
+| `P` | Discrete-time PD control with $\theta_P=-K_pe+K_d\hat v$. The default gains are $K_p=3.8$ and $K_d=1.8$. |
+| `F` | Normalize the inputs using $E=e/0.048$ and $\mathrm{DE}=\mathrm{de}/0.109$, then clamp both to $[-1,1]$. The Sugeno FIS evaluates **25 rules**. The firmware converts its output $u$ to an angle in radians using $\theta_{\mathrm{FIS}}=-0.4363323u$. |
 
-Ở mode `F`, `stuck_update()` theo dõi vị trí lọc để phát hiện xe kẹt và chọn thông số riêng cho vùng gờ **80–120 mm**. Firmware cộng góc bù vào góc fuzzy, giới hạn tốc độ đổi góc ở **1,5 rad/s**, rồi mới cộng góc nhích. `Servo_CommandRad()` nội suy góc lệnh sang PWM theo hai mốc hiệu chuẩn quanh xung ngang mặc định **1470 µs**.
+In mode `F`, `stuck_update()` monitors the filtered position to detect a stuck cart and uses separate settings for the raised section of the track at **80–120 mm**. The firmware adds the compensation angle to the fuzzy command, limits the angle's slew rate to **1.5 rad/s**, and then adds the kick angle. `Servo_CommandRad()` maps the commanded angle to a PWM pulse width by interpolating between two calibrated endpoints around the default level pulse of **1470 µs**.
 
-| Tệp nguồn | Nơi đọc hoặc chỉnh |
+| Source file | Purpose |
 | --- | --- |
-| [main.c][main-c] · [ball_beam.c][beam-c] | Khởi tạo ngoại vi, xử lý lệnh, kiểm tra mẫu, điều khiển và bù kẹt. |
-| [hcsr04.c][sonar-c] · [mg995.c][servo-c] | Đo ECHO, nội suy vị trí và đổi góc sang PWM. |
-| [beam_config.h][beam-config] | Mốc A/B, servo, gain, chu kỳ đo và ngưỡng bù kẹt. |
-| [beam_fis_table.h][fis-header] | Hai tập tham số hàm thuộc và ma trận hằng số của 25 luật. `BB_HAS_FIS` và `BB_FIS_MF` đều được bật. |
+| [main.c][main-c] · [ball_beam.c][beam-c] | Peripheral setup, command handling, sample validation, control, and stall compensation. |
+| [hcsr04.c][sonar-c] · [mg995.c][servo-c] | ECHO measurement, position interpolation, and angle-to-PWM conversion. |
+| [beam_config.h][beam-config] | Calibration points, servo settings, gains, measurement interval, and stall compensation thresholds. |
+| [beam_fis_table.h][fis-header] | Membership function parameters for the two inputs and the table of constant consequents for the 25 rules. Both `BB_HAS_FIS` and `BB_FIS_MF` are enabled. |
 
-### Build và vận hành
+### Build and operate
 
-1. Mở [Ball_and_Beam_test.uvprojx][keil] trong **Keil µVision 5**, chọn **Build Target** rồi nạp STM32. Project dùng **Arm Compiler 5.06 update 6** và **Keil STM32F4xx_DFP 3.1.1** cho STM32F407VGTx.
-2. Kết nối UART ở **115200 baud, 8N1**. Gửi `?` để đọc lệnh và `S` để đưa servo về mốc ngang.
-3. Khi cần hiệu chuẩn, đặt xe lần lượt tại A và B, gửi `A`, `B` rồi kiểm tra tại một điểm đã biết bằng `V`. Mỗi lượt thử 21 mẫu, lấy trung vị khi có ít nhất 17 mẫu hợp lệ.
-4. Đặt đích, ví dụ `R100;` cho 100 mm tính từ A. Khi board có mẫu vị trí hợp lệ, gửi `P` hoặc `F`.
+1. Open [Ball_and_Beam_test.uvprojx][keil] in **Keil µVision 5**, select **Build Target**, and flash the firmware to the STM32. The project uses **Arm Compiler 5.06 update 6** and **Keil STM32F4xx_DFP 3.1.1** for the STM32F407VGTx.
+2. Connect over UART at **115200 baud, 8N1**. Send `?` to display the command list and `S` to return the servo to its level position.
+3. To calibrate, place the cart at A and send `A`, then place it at B and send `B`. Use `V` to check the reading at a known position. Each calibration run attempts 21 measurements and uses the median when at least 17 are valid.
+4. Set a target position. For example, send `R100;` to command 100 mm from A. Once the board has a valid position sample, send `P` or `F` to start closed-loop control.
 
-| Lệnh | Chức năng |
+| Command | Action |
 | --- | --- |
-| `A`, `B`, `V` | Thu hai mốc ECHO hoặc kiểm tra vị trí đã hiệu chuẩn. |
-| `R<mm>;` | Đặt đích theo mm, ví dụ `R100;`. Điểm đặt lúc khởi động là 125 mm. |
-| `1`, `2`, `3` | Gọi các điểm đặt nhanh. Mặc định `2` là 200 mm, `3` là 50 mm. Đặt `BB_REF1_MM` trước khi dùng phím `1`. |
-| `P`, `F` | Chạy PD hoặc fuzzy Sugeno. |
-| `K` | Bật hoặc tắt bù kẹt và cú nhích của mode `F`. |
-| `N`, `+`, `-` | Về ngang và chỉnh xung servo trong chế độ tay. |
-| `S`, `X` | Dừng điều khiển. `S` giữ xung ngang, `X` tắt PWM. |
+| `A`, `B`, `V` | Capture the two ECHO calibration points or verify a calibrated position reading. |
+| `R<mm>;` | Set the target in millimeters, for example `R100;`. The startup setpoint is 125 mm. |
+| `1`, `2`, `3` | Recall preset setpoints. By default, `2` selects 200 mm and `3` selects 50 mm. Set `BB_REF1_MM` before using `1`. |
+| `P`, `F` | Run PD or Sugeno fuzzy control. |
+| `K` | Toggle stall compensation and the kick in mode `F`. |
+| `N`, `+`, `-` | Return to level or adjust the servo pulse width in manual mode. |
+| `S`, `X` | Stop closed-loop control. `S` commands the level pulse and `X` disables PWM. |
 
-Khi đang chạy tự động, firmware giữ PWM ở mẫu ECHO lỗi đầu tiên. Hai mẫu lỗi liên tiếp đưa servo về ngang và chuyển sang mode `M`. Log chính có `t_ms`, `r_mm`, `x_mm`, `v_mm_s`, `ok` và `pwm_us`. Mode `F` còn ghi `E_milli`, `DE_milli`, `u_milli` và các góc tính theo mili độ, gồm góc fuzzy yêu cầu, góc sau giới hạn tốc độ, góc bù và góc nhích. [Chi tiết luồng xử lý và log][flow-html]
+In automatic mode, the firmware holds the previous PWM command on the first invalid ECHO sample. After two consecutive invalid samples, it returns the servo to its level position and switches to mode `M`. The standard log contains `t_ms`, `r_mm`, `x_mm`, `v_mm_s`, `ok`, and `pwm_us`. Mode `F` also logs `E_milli`, `DE_milli`, `u_milli`, and angle values in millidegrees for the requested fuzzy angle, rate-limited angle, compensation angle, and kick angle. [Program flow and logging details][flow-html]
 
-## Mô phỏng và MATLAB GUI
+## Simulation and MATLAB GUI
 
-**Simulink.** Từ thư mục gốc repo trong MATLAB R2024b, chạy đoạn dưới đây rồi bấm **Run**. `thongso.m` nạp tham số cho mô hình xe trên thanh, với chu kỳ mẫu khai báo $T_s=0.01$ s. Bộ Sugeno trong thư mục có hai đầu vào `e`, `de` và 25 luật. [Mô hình và tệp tham số][simulation]
+**Simulink.** From the repository root in MATLAB R2024b, run the commands below and select **Run** in Simulink. `thongso.m` loads the cart-and-beam model parameters and declares a sample period of $T_s=0.01$ s. The included Sugeno FIS has two inputs, `e` and `de`, and 25 rules. [Model and parameter files][simulation]
 
 ~~~matlab
 cd(fullfile('Ball-and-Beam-Fuzzy-Control', 'Ball_Beam', ...
@@ -91,18 +91,18 @@ thongso
 open_system('FUzzy_Controller')
 ~~~
 
-**MATLAB GUI.** Trở lại gốc repo, chạy các lệnh dưới đây hoặc mở `Mo_Ball_Beam_GUI.cmd` trong thư mục `Ball_Beam`. Có thể chọn **Chạy thử** để xem dữ liệu mô phỏng. Khi đo thật, đóng Hercules nếu đang giữ cổng COM, kết nối board và dùng GUI để đặt đích, theo dõi đáp ứng, xuất CSV hoặc lưu hình. Tab FIS dùng **Fuzzy Logic Toolbox**. [Hướng dẫn GUI][gui-guide]
+**MATLAB GUI.** Return to the repository root and run the commands below, or open `Mo_Ball_Beam_GUI.cmd` in the `Ball_Beam` folder. Use demo mode to preview simulated data. For live measurements, close Hercules if it is using the COM port, connect the board, and use the GUI to set the target position, monitor the response, export a CSV file, or save a figure. The FIS tab requires **Fuzzy Logic Toolbox**. [GUI guide][gui-guide]
 
 ~~~matlab
 cd(fullfile('Ball-and-Beam-Fuzzy-Control', 'Ball_Beam'))
 BallBeamGUI
 ~~~
 
-## Tài liệu tham khảo và giấy phép
+## References and licenses
 
-- Cristiano Osinski và cộng sự, *Control of Ball and Beam System Using Fuzzy PID Controller*, INDUSCON 2018. [DOI 10.1109/INDUSCON.2018.8627251](https://doi.org/10.1109/INDUSCON.2018.8627251)
-- [MIT License của repo][license]
-- Giấy phép thư viện đi kèm project. [STM32F4 HAL][hal-license] · [CMSIS][cmsis-license] · [CMSIS Device][device-license]
+- Cristiano Osinski et al., *Control of Ball and Beam System Using Fuzzy PID Controller*, INDUSCON 2018. [DOI 10.1109/INDUSCON.2018.8627251](https://doi.org/10.1109/INDUSCON.2018.8627251)
+- [Repository MIT License][license]
+- Bundled library licenses. [STM32F4 HAL][hal-license] · [CMSIS][cmsis-license] · [CMSIS Device][device-license]
 
 [flow-html]: docs/index.html
 [flow-online]: https://so-do-stm32-ball-and-beam.juicygoat16.chatgpt.site
